@@ -230,7 +230,7 @@ static struct runtime_scale snapshot_scale(struct runtime_processor_data *data, 
     struct runtime_scale scale;
     K_SPINLOCK(&data->scale_lock) {
         scale = persistent ? (struct runtime_scale){data->persistent_scale_multiplier,
-                                                    data->persistent_scale_divisor}
+                                                   data->persistent_scale_divisor}
                            : (struct runtime_scale){data->scale_multiplier, data->scale_divisor};
     }
     return scale;
@@ -382,12 +382,13 @@ static void inertia_stop(struct runtime_processor_data *data,
     inertia_clear_windows(data);
     k_work_cancel_delayable(&data->inertia_work);
     if (was_active && data->inertia_notifications_enabled) {
-        raise_zmk_input_processor_inertia_state_changed((
-            struct zmk_input_processor_inertia_state_changed){
-            .dev = data->dev, .state = ZMK_INPUT_PROCESSOR_INERTIA_STOPPED, .stop_reason = reason});
         raise_zmk_input_processor_inertia_state_changed(
-            (struct zmk_input_processor_inertia_state_changed){
-                .dev = data->dev, .state = ZMK_INPUT_PROCESSOR_INERTIA_FAST_INPUT_STOPPED});
+            (struct zmk_input_processor_inertia_state_changed){.dev = data->dev,
+                                                               .state = ZMK_INPUT_PROCESSOR_INERTIA_STOPPED,
+                                                               .stop_reason = reason});
+        raise_zmk_input_processor_inertia_state_changed(
+            (struct zmk_input_processor_inertia_state_changed){.dev = data->dev,
+                                                               .state = ZMK_INPUT_PROCESSOR_INERTIA_FAST_INPUT_STOPPED});
     }
 }
 
@@ -395,8 +396,8 @@ static uint32_t inertia_bucket_ms(uint32_t window_ms) {
     return (window_ms + INERTIA_WINDOW_SLICES - 1) / INERTIA_WINDOW_SLICES;
 }
 
-static void inertia_add_report(struct inertia_trigger_state *track, uint32_t amount, int64_t now,
-                               uint32_t window_ms) {
+static void inertia_add_report(struct inertia_trigger_state *track, uint32_t amount,
+                               int64_t now, uint32_t window_ms) {
     uint32_t bucket_ms = inertia_bucket_ms(window_ms);
     int64_t start = track->has_report ? track->last_report_ms : now;
     if (start > now) {
@@ -425,16 +426,16 @@ static void inertia_add_report(struct inertia_trigger_state *track, uint32_t amo
             track->bucket_number[slot] = number;
             track->bucket_q16[slot] = 0;
         }
-        track->bucket_q16[slot] +=
-            ((uint64_t)amount << INERTIA_SPEED_FRACTION_BITS) * (end - cursor) / duration;
+        track->bucket_q16[slot] += ((uint64_t)amount << INERTIA_SPEED_FRACTION_BITS) *
+                                   (end - cursor) / duration;
         cursor = end;
     }
     track->last_report_ms = now;
     track->has_report = true;
 }
 
-static uint64_t inertia_window_total_q16(const struct inertia_trigger_state *track, int64_t now,
-                                         uint32_t window_ms) {
+static uint64_t inertia_window_total_q16(const struct inertia_trigger_state *track,
+                                         int64_t now, uint32_t window_ms) {
     uint32_t bucket_ms = inertia_bucket_ms(window_ms);
     int64_t start = now - window_ms;
     uint64_t total = 0;
@@ -486,7 +487,8 @@ int zmk_input_processor_runtime_test_inertia_sliding_window(void) {
 /* Finish one output interval. Speed and the rolling window use input before
  * scaling; apply scale only when producing synthetic output. */
 static int16_t inertia_finish_interval(struct runtime_processor_data *data, int64_t now) {
-    if (!data->inertia_active || data->inertia_window_ms == 0 || data->inertia_interval_ms == 0) {
+    if (!data->inertia_active || data->inertia_window_ms == 0 ||
+        data->inertia_interval_ms == 0) {
         return 0;
     }
     if (!is_processor_active_for_current_layers(data->active_layers)) {
@@ -494,7 +496,8 @@ static int16_t inertia_finish_interval(struct runtime_processor_data *data, int6
         return 0;
     }
 
-    uint64_t denominator = (uint64_t)data->inertia_window_ms << INERTIA_SPEED_FRACTION_BITS;
+    uint64_t denominator = (uint64_t)data->inertia_window_ms <<
+                           INERTIA_SPEED_FRACTION_BITS;
     /* Physical reports already pass through to the endpoint. Estimate their
      * current rate from the latest bucket, rather than the whole window, so
      * inertia can take over promptly when physical motion slows or stops.
@@ -507,8 +510,9 @@ static int16_t inertia_finish_interval(struct runtime_processor_data *data, int6
         size_t slot = bucket_number % INERTIA_BUCKETS;
         /* Distributed reports end just before last_report_ms; at an exact
          * boundary their latest populated bucket is the preceding one. */
-        if (bucket_number > 0 && (measurement->bucket_number[slot] != bucket_number ||
-                                  measurement->bucket_q16[slot] == 0)) {
+        if (bucket_number > 0 &&
+            (measurement->bucket_number[slot] != bucket_number ||
+             measurement->bucket_q16[slot] == 0)) {
             bucket_number--;
             slot = bucket_number % INERTIA_BUCKETS;
         }
@@ -520,14 +524,14 @@ static int16_t inertia_finish_interval(struct runtime_processor_data *data, int6
      * physical + inertia = retained peak * fast percentage. */
     uint64_t target_q16 = data->inertia_speed_q16;
     if (data->inertia_fast_active) {
-        uint64_t fast_numerator =
-            target_q16 * data->inertia_fast_output_percent + data->inertia_fast_remainder;
+        uint64_t fast_numerator = target_q16 * data->inertia_fast_output_percent +
+                                  data->inertia_fast_remainder;
         target_q16 = fast_numerator / 100U;
         data->inertia_fast_remainder = fast_numerator % 100U;
     }
     uint64_t supplemental_q16 = target_q16 > physical_q16 ? target_q16 - physical_q16 : 0;
-    uint64_t numerator =
-        supplemental_q16 * data->inertia_interval_ms + data->inertia_output_remainder;
+    uint64_t numerator = supplemental_q16 * data->inertia_interval_ms +
+                         data->inertia_output_remainder;
     uint64_t raw_amount = numerator / denominator;
     data->inertia_output_remainder = numerator % denominator;
     struct runtime_scale scale = snapshot_scale(data, false);
@@ -544,7 +548,8 @@ static int16_t inertia_finish_interval(struct runtime_processor_data *data, int6
     if (scaled_amount > INT16_MAX) {
         scaled_amount = INT16_MAX;
     }
-    int16_t output = data->inertia_direction < 0 ? -(int16_t)scaled_amount : (int16_t)scaled_amount;
+    int16_t output =
+        data->inertia_direction < 0 ? -(int16_t)scaled_amount : (int16_t)scaled_amount;
 
     /* Repeated multiplication by the retained fraction gives exponential
      * decay. Skip the interval that received input so its full speed is used. */
@@ -562,10 +567,9 @@ static int16_t inertia_finish_interval(struct runtime_processor_data *data, int6
         uint64_t raw_needed =
             ((uint64_t)divisor - data->inertia_scale_remainder + multiplier - 1) / multiplier;
         uint64_t missing_q16 = raw_needed * denominator - data->inertia_output_remainder;
-        uint32_t output_percent =
-            data->inertia_fast_active ? data->inertia_fast_output_percent : 100U;
-        uint64_t future_numerator =
-            data->inertia_speed_q16 * data->inertia_interval_ms * output_percent;
+        uint32_t output_percent = data->inertia_fast_active ? data->inertia_fast_output_percent : 100U;
+        uint64_t future_numerator = data->inertia_speed_q16 * data->inertia_interval_ms *
+                                    output_percent;
         if (missing_q16 > UINT64_MAX / data->inertia_decay_percent ||
             future_numerator < missing_q16 * data->inertia_decay_percent) {
             inertia_stop(data, ZMK_INPUT_PROCESSOR_INERTIA_STOP_REASON_SETTLED);
@@ -709,8 +713,8 @@ static void inertia_work_handler(struct k_work *work) {
     struct runtime_processor_data *data =
         CONTAINER_OF(dwork, struct runtime_processor_data, inertia_work);
 
-    if (!data->inertia_active || !data->inertia_enabled || data->inertia_window_ms == 0 ||
-        data->inertia_interval_ms == 0) {
+    if (!data->inertia_active || !data->inertia_enabled ||
+        data->inertia_window_ms == 0 || data->inertia_interval_ms == 0) {
         return;
     }
 
@@ -727,24 +731,24 @@ static void inertia_work_handler(struct k_work *work) {
 
 static void inertia_start(struct runtime_processor_data *data, uint8_t axis, int8_t direction,
                           uint16_t output_code, int64_t now) {
-    uint64_t initial_amount_q16 =
-        inertia_window_total_q16(&data->inertia_trigger[axis], now, data->inertia_window_ms);
+    uint64_t initial_amount_q16 = inertia_window_total_q16(
+        &data->inertia_trigger[axis], now, data->inertia_window_ms);
     data->inertia_measurement = data->inertia_trigger[axis];
     data->inertia_scaled_measurement = data->inertia_scaled_trigger[axis];
-    data->inertia_fast_active =
-        data->inertia_fast_threshold > 0 &&
-        inertia_window_total_q16(&data->inertia_scaled_measurement, now, data->inertia_window_ms) >=
+    data->inertia_fast_active = data->inertia_fast_threshold > 0 &&
+        inertia_window_total_q16(&data->inertia_scaled_measurement, now,
+                                 data->inertia_window_ms) >=
             (uint64_t)data->inertia_fast_threshold << INERTIA_SPEED_FRACTION_BITS;
     data->inertia_active = true;
     if (data->inertia_notifications_enabled) {
         raise_zmk_input_processor_inertia_state_changed(
             (struct zmk_input_processor_inertia_state_changed){
                 .dev = data->dev, .state = ZMK_INPUT_PROCESSOR_INERTIA_STARTED});
-        raise_zmk_input_processor_inertia_state_changed((
-            struct zmk_input_processor_inertia_state_changed){
-            .dev = data->dev,
-            .state = data->inertia_fast_active ? ZMK_INPUT_PROCESSOR_INERTIA_FAST_INPUT_STARTED
-                                               : ZMK_INPUT_PROCESSOR_INERTIA_FAST_INPUT_STOPPED});
+        raise_zmk_input_processor_inertia_state_changed(
+            (struct zmk_input_processor_inertia_state_changed){.dev = data->dev,
+                                                               .state = data->inertia_fast_active
+                                                                           ? ZMK_INPUT_PROCESSOR_INERTIA_FAST_INPUT_STARTED
+                                                                           : ZMK_INPUT_PROCESSOR_INERTIA_FAST_INPUT_STOPPED});
     }
     data->inertia_axis = axis;
     data->inertia_direction = direction;
@@ -759,14 +763,16 @@ static void inertia_start(struct runtime_processor_data *data, uint8_t axis, int
     data->inertia_reverse_amount = 0;
     data->inertia_reverse_start = 0;
     k_work_reschedule(&data->inertia_work, K_MSEC(data->inertia_interval_ms));
-    LOG_DBG("Inertia started: axis=%u direction=%d threshold=%u window=%u interval=%u", axis,
-            direction, data->inertia_threshold, data->inertia_window_ms, data->inertia_interval_ms);
+    LOG_DBG("Inertia started: axis=%u direction=%d threshold=%u window=%u interval=%u",
+            axis, direction, data->inertia_threshold, data->inertia_window_ms,
+            data->inertia_interval_ms);
 }
 
 static void inertia_handle_physical_event(struct runtime_processor_data *data, uint8_t axis,
                                           const struct input_event *event, int16_t raw_value) {
     if (!IS_ENABLED(CONFIG_ZMK_POINTING) || event->type != INPUT_EV_REL || raw_value == 0 ||
-        !data->inertia_enabled || data->inertia_window_ms == 0 || data->inertia_interval_ms == 0) {
+        !data->inertia_enabled ||
+        data->inertia_window_ms == 0 || data->inertia_interval_ms == 0) {
         return;
     }
 
@@ -787,7 +793,8 @@ static void inertia_handle_physical_event(struct runtime_processor_data *data, u
             data->inertia_reverse_amount =
                 saturating_add_amount(data->inertia_reverse_amount, magnitude);
             uint32_t reverse_threshold = CLAMP(inertia_raw_threshold(data) / 2,
-                                               INERTIA_REVERSE_EXIT_MIN, INERTIA_REVERSE_EXIT_MAX);
+                                               INERTIA_REVERSE_EXIT_MIN,
+                                               INERTIA_REVERSE_EXIT_MAX);
             if (data->inertia_reverse_amount >= reverse_threshold) {
                 LOG_DBG("Inertia stopped by reverse input %d", raw_value);
                 inertia_stop(data, ZMK_INPUT_PROCESSOR_INERTIA_STOP_REASON_REVERSE_INPUT);
@@ -803,16 +810,18 @@ static void inertia_handle_physical_event(struct runtime_processor_data *data, u
         inertia_add_report(measurement, magnitude, now, data->inertia_window_ms);
         if (event->value != 0 && (event->value < 0 ? -1 : 1) == direction) {
             inertia_add_report(&data->inertia_scaled_measurement,
-                               input_value_magnitude(event->value), now, data->inertia_window_ms);
+                               input_value_magnitude(event->value), now,
+                               data->inertia_window_ms);
             if (!data->inertia_fast_active && data->inertia_fast_threshold > 0 &&
                 inertia_window_total_q16(&data->inertia_scaled_measurement, now,
                                          data->inertia_window_ms) >=
                     (uint64_t)data->inertia_fast_threshold << INERTIA_SPEED_FRACTION_BITS) {
                 data->inertia_fast_active = true;
                 if (data->inertia_notifications_enabled) {
-                    raise_zmk_input_processor_inertia_state_changed((
-                        struct zmk_input_processor_inertia_state_changed){
-                        .dev = data->dev, .state = ZMK_INPUT_PROCESSOR_INERTIA_FAST_INPUT_STARTED});
+                    raise_zmk_input_processor_inertia_state_changed(
+                        (struct zmk_input_processor_inertia_state_changed){
+                            .dev = data->dev,
+                            .state = ZMK_INPUT_PROCESSOR_INERTIA_FAST_INPUT_STARTED});
                 }
             }
         }
@@ -1166,36 +1175,32 @@ BUILD_ASSERT(RIP_SETTINGS_BLOB_SIZE <= CONFIG_ZMK_CUSTOM_SETTINGS_VALUE_MAX_SIZE
 static size_t pack_processor_settings(struct runtime_processor_data *data, uint8_t *buf) {
     struct runtime_scale scale = snapshot_scale(data, true);
     struct rip_persist_v3 settings = {
-        .v2 =
-            {
-                .v1 =
-                    {
-                        .scale_multiplier = scale.multiplier,
-                        .scale_divisor = scale.divisor,
-                        .rotation_degrees = data->persistent_rotation_degrees,
-                        .temp_layer_enabled = data->persistent_temp_layer_enabled,
-                        .temp_layer_layer = data->persistent_temp_layer_layer,
-                        .temp_layer_activation_delay_ms =
-                            data->persistent_temp_layer_activation_delay_ms,
-                        .temp_layer_deactivation_delay_ms =
-                            data->persistent_temp_layer_deactivation_delay_ms,
-                        .active_layers = data->persistent_active_layers,
-                        .axis_snap_mode = data->persistent_axis_snap_mode,
-                        .axis_snap_threshold = data->persistent_axis_snap_threshold,
-                        .axis_snap_timeout_ms = data->persistent_axis_snap_timeout_ms,
-                        .xy_to_scroll_enabled = data->persistent_xy_to_scroll_enabled,
-                        .xy_swap_enabled = data->persistent_xy_swap_enabled,
-                        .x_invert = data->persistent_x_invert,
-                        .y_invert = data->persistent_y_invert,
-                    },
-                .inertia_enabled = data->persistent_inertia_enabled,
-                .inertia_window_ms = data->persistent_inertia_window_ms,
-                .inertia_interval_ms = data->persistent_inertia_interval_ms,
-                .inertia_threshold = data->persistent_inertia_threshold,
-                .inertia_decay_percent = data->persistent_inertia_decay_percent,
-                .inertia_fast_threshold = data->persistent_inertia_fast_threshold,
-                .inertia_fast_output_percent = data->persistent_inertia_fast_output_percent,
+        .v2 = {
+            .v1 = {
+                .scale_multiplier = scale.multiplier,
+                .scale_divisor = scale.divisor,
+                .rotation_degrees = data->persistent_rotation_degrees,
+                .temp_layer_enabled = data->persistent_temp_layer_enabled,
+                .temp_layer_layer = data->persistent_temp_layer_layer,
+                .temp_layer_activation_delay_ms = data->persistent_temp_layer_activation_delay_ms,
+                .temp_layer_deactivation_delay_ms = data->persistent_temp_layer_deactivation_delay_ms,
+                .active_layers = data->persistent_active_layers,
+                .axis_snap_mode = data->persistent_axis_snap_mode,
+                .axis_snap_threshold = data->persistent_axis_snap_threshold,
+                .axis_snap_timeout_ms = data->persistent_axis_snap_timeout_ms,
+                .xy_to_scroll_enabled = data->persistent_xy_to_scroll_enabled,
+                .xy_swap_enabled = data->persistent_xy_swap_enabled,
+                .x_invert = data->persistent_x_invert,
+                .y_invert = data->persistent_y_invert,
             },
+            .inertia_enabled = data->persistent_inertia_enabled,
+            .inertia_window_ms = data->persistent_inertia_window_ms,
+            .inertia_interval_ms = data->persistent_inertia_interval_ms,
+            .inertia_threshold = data->persistent_inertia_threshold,
+            .inertia_decay_percent = data->persistent_inertia_decay_percent,
+            .inertia_fast_threshold = data->persistent_inertia_fast_threshold,
+            .inertia_fast_output_percent = data->persistent_inertia_fast_output_percent,
+        },
         .inertia_normal_max_output = data->persistent_inertia_normal_max_output,
     };
     buf[0] = RIP_SETTINGS_BLOB_VERSION;
@@ -1625,8 +1630,8 @@ int zmk_input_processor_runtime_set_scaling(const struct device *dev, uint32_t m
         scale = (struct runtime_scale){data->scale_multiplier, data->scale_divisor};
     }
 
-    if (changed &&
-        (!IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY) || data->inertia_enabled)) {
+    if (changed && (!IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY) ||
+                    data->inertia_enabled)) {
         inertia_stop(data, ZMK_INPUT_PROCESSOR_INERTIA_STOP_REASON_SETTINGS_CHANGED);
     }
 
@@ -1769,8 +1774,8 @@ int zmk_input_processor_runtime_get_config(const struct device *dev, const char 
     static const uint16_t runtime_y_codes_##n[] = DT_INST_PROP(n, y_codes);                        \
     BUILD_ASSERT(ARRAY_SIZE(runtime_x_codes_##n) == ARRAY_SIZE(runtime_y_codes_##n),               \
                  "X and Y codes need to be the same size");                                        \
-    BUILD_ASSERT(DT_INST_PROP_OR(n, inertia_normal_max_output, 0) <= INT16_MAX,                    \
-                 "normal inertia output limit exceeds signed report range");                       \
+    BUILD_ASSERT(DT_INST_PROP_OR(n, inertia_normal_max_output, 0) <= INT16_MAX,                  \
+                 "normal inertia output limit exceeds signed report range");                    \
     COND_CODE_1(DT_INST_NODE_HAS_PROP(n, temp_layer_keep_keycodes),                                \
                 (static const uint16_t runtime_temp_layer_keep_keycodes_##n[] =                    \
                      DT_INST_PROP(n, temp_layer_keep_keycodes);),                                  \
@@ -1817,15 +1822,16 @@ int zmk_input_processor_runtime_get_config(const struct device *dev, const char 
         .initial_xy_swap_enabled = DT_INST_PROP(n, xy_swap_enabled),                               \
         .initial_x_invert = DT_INST_PROP(n, x_invert),                                             \
         .initial_y_invert = DT_INST_PROP(n, y_invert),                                             \
-        .initial_inertia_enabled = DT_INST_PROP(n, inertia_enabled),                               \
-        .initial_inertia_window_ms = DT_INST_PROP_OR(n, inertia_window_ms, 200),                   \
-        .initial_inertia_interval_ms = DT_INST_PROP_OR(n, inertia_interval_ms, 20),                \
-        .initial_inertia_threshold = DT_INST_PROP_OR(n, inertia_threshold, 12),                    \
-        .initial_inertia_decay_percent = DT_INST_PROP_OR(n, inertia_decay_percent, 8),             \
-        .initial_inertia_normal_max_output = DT_INST_PROP_OR(n, inertia_normal_max_output, 0),     \
-        .initial_inertia_fast_threshold = DT_INST_PROP_OR(n, inertia_fast_threshold, 20),          \
-        .initial_inertia_fast_output_percent =                                                     \
-            DT_INST_PROP_OR(n, inertia_fast_output_percent, 200),                                  \
+        .initial_inertia_enabled = DT_INST_PROP(n, inertia_enabled),                            \
+        .initial_inertia_window_ms = DT_INST_PROP_OR(n, inertia_window_ms, 200),             \
+        .initial_inertia_interval_ms = DT_INST_PROP_OR(n, inertia_interval_ms, 20),          \
+        .initial_inertia_threshold = DT_INST_PROP_OR(n, inertia_threshold, 12),              \
+        .initial_inertia_decay_percent =                                                        \
+            DT_INST_PROP_OR(n, inertia_decay_percent, 8),                                       \
+        .initial_inertia_normal_max_output = DT_INST_PROP_OR(n, inertia_normal_max_output, 0), \
+        .initial_inertia_fast_threshold = DT_INST_PROP_OR(n, inertia_fast_threshold, 20),       \
+        .initial_inertia_fast_output_percent =                                                 \
+            DT_INST_PROP_OR(n, inertia_fast_output_percent, 200),                                       \
     };                                                                                             \
     static struct runtime_processor_data runtime_data_##n;                                         \
     DEVICE_DT_INST_DEFINE(n, &runtime_processor_init, NULL, &runtime_data_##n,                     \
@@ -1947,9 +1953,9 @@ static int apply_persisted_settings_cb(const struct device *dev, void *user_data
     struct runtime_scale scale = snapshot_scale(data, true);
     LOG_INF("Loaded settings for %s: scale=%d/%d, rotation=%d, "
             "temp_layer=%d, active_layers=0x%08x, axis_snap=%d",
-            cfg->name, scale.multiplier, scale.divisor, data->persistent_rotation_degrees,
-            data->persistent_temp_layer_enabled, data->persistent_active_layers,
-            data->persistent_axis_snap_mode);
+            cfg->name, scale.multiplier, scale.divisor,
+            data->persistent_rotation_degrees, data->persistent_temp_layer_enabled,
+            data->persistent_active_layers, data->persistent_axis_snap_mode);
     return 0;
 }
 
@@ -2034,7 +2040,8 @@ bool zmk_input_processor_runtime_test_inertia_active(const struct device *dev) {
     return dev && ((struct runtime_processor_data *)dev->data)->inertia_active;
 }
 
-int zmk_input_processor_runtime_test_inertia_output_code(const struct device *dev, uint16_t *code) {
+int zmk_input_processor_runtime_test_inertia_output_code(const struct device *dev,
+                                                             uint16_t *code) {
     if (!dev || !code) {
         return -EINVAL;
     }
@@ -2678,7 +2685,8 @@ int zmk_input_processor_runtime_set_inertia_normal_max_output(
 }
 
 int zmk_input_processor_runtime_set_inertia_enabled(
-    const struct device *dev, bool enabled, enum zmk_input_processor_runtime_write_mode mode) {
+    const struct device *dev, bool enabled,
+    enum zmk_input_processor_runtime_write_mode mode) {
     if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
         return -ENOTSUP;
     }
@@ -2713,7 +2721,8 @@ int zmk_input_processor_runtime_set_inertia_fast_threshold(
 }
 
 int zmk_input_processor_runtime_set_inertia_fast_output_percent(
-    const struct device *dev, uint16_t percent, enum zmk_input_processor_runtime_write_mode mode) {
+    const struct device *dev, uint16_t percent,
+    enum zmk_input_processor_runtime_write_mode mode) {
     if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
         return -ENOTSUP;
     }
@@ -2740,10 +2749,10 @@ int zmk_input_processor_runtime_set_inertia_notifications(const struct device *d
     data->inertia_notifications_enabled = enabled;
     if (enabled) {
         raise_zmk_input_processor_inertia_state_changed(
-            (struct zmk_input_processor_inertia_state_changed){
-                .dev = dev,
-                .state = data->inertia_active ? ZMK_INPUT_PROCESSOR_INERTIA_STARTED
-                                              : ZMK_INPUT_PROCESSOR_INERTIA_STOPPED});
+            (struct zmk_input_processor_inertia_state_changed){.dev = dev,
+                                                                .state = data->inertia_active
+                                                                             ? ZMK_INPUT_PROCESSOR_INERTIA_STARTED
+                                                                             : ZMK_INPUT_PROCESSOR_INERTIA_STOPPED});
     }
     raise_state_changed_event(dev);
     return 0;
