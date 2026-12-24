@@ -4,12 +4,6 @@ config ZMK_RUNTIME_INPUT_PROCESSOR
 
 if ZMK_RUNTIME_INPUT_PROCESSOR
 
-config ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY
-    bool "Allow only scaling changes at runtime"
-    help
-      Keep other processor settings at their devicetree values. Restore
-      the scale ratio from existing persisted settings.
-
 config ZMK_ROKIBO_TRACKBALL
     bool
     default y

@@ -1278,7 +1278,7 @@ static int unpack_and_apply_processor_settings(struct runtime_processor_data *da
     } else {
         return -EINVAL;
     }
-    if (!IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY) && buf[0] != 1) {
+    if (buf[0] != 1) {
         if (settings.inertia_window_ms == 0 || settings.inertia_window_ms > 60000 ||
             settings.inertia_interval_ms == 0 || settings.inertia_interval_ms > 60000 ||
             settings.inertia_threshold == 0 || settings.inertia_decay_percent > 100 ||
@@ -1295,9 +1295,6 @@ static int unpack_and_apply_processor_settings(struct runtime_processor_data *da
     }
     const struct runtime_processor_config *cfg = data->dev->config;
     atomic_set(&data->scroll_layers, stored_scroll_layers(cfg, buf, len));
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return 0;
-    }
 
     data->persistent_rotation_degrees = data->rotation_degrees = v1->rotation_degrees;
     data->persistent_temp_layer_enabled = data->temp_layer_enabled = v1->temp_layer_enabled;
@@ -1595,9 +1592,6 @@ static void load_processor_defaults(const struct device *dev) {
         data->persistent_scale_multiplier = data->scale_multiplier = cfg->initial_scale_multiplier;
         data->persistent_scale_divisor = data->scale_divisor = cfg->initial_scale_divisor;
     }
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return;
-    }
 
     data->rotation_degrees = cfg->initial_rotation_degrees;
     data->persistent_rotation_degrees = cfg->initial_rotation_degrees;
@@ -1692,8 +1686,7 @@ int zmk_input_processor_runtime_set_scaling(const struct device *dev, uint32_t m
         scale = (struct runtime_scale){data->scale_multiplier, data->scale_divisor};
     }
 
-    if (changed && (!IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY) ||
-                    data->inertia_enabled)) {
+    if (changed) {
         inertia_stop(data, ZMK_INPUT_PROCESSOR_INERTIA_STOP_REASON_SETTINGS_CHANGED);
     }
 
@@ -1704,9 +1697,6 @@ int zmk_input_processor_runtime_set_scaling(const struct device *dev, uint32_t m
 
 int zmk_input_processor_runtime_set_rotation(const struct device *dev, int32_t degrees,
                                              enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -1748,9 +1738,6 @@ void zmk_input_processor_runtime_restore_persistent(const struct device *dev) {
     K_SPINLOCK(&data->scale_lock) {
         data->scale_multiplier = data->persistent_scale_multiplier;
         data->scale_divisor = data->persistent_scale_divisor;
-    }
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return;
     }
 
     data->rotation_degrees = data->persistent_rotation_degrees;
@@ -2378,9 +2365,6 @@ int zmk_input_processor_runtime_set_temp_layer(const struct device *dev, bool en
                                                uint8_t layer, uint32_t activation_delay_ms,
                                                uint32_t deactivation_delay_ms,
                                                enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2408,9 +2392,6 @@ int zmk_input_processor_runtime_set_temp_layer(const struct device *dev, bool en
 
 int zmk_input_processor_runtime_set_temp_layer_enabled(
     const struct device *dev, bool enabled, enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2429,9 +2410,6 @@ int zmk_input_processor_runtime_set_temp_layer_enabled(
 
 int zmk_input_processor_runtime_set_temp_layer_layer(
     const struct device *dev, uint8_t layer, enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2451,9 +2429,6 @@ int zmk_input_processor_runtime_set_temp_layer_layer(
 int zmk_input_processor_runtime_set_temp_layer_activation_delay(
     const struct device *dev, uint32_t activation_delay_ms,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2473,9 +2448,6 @@ int zmk_input_processor_runtime_set_temp_layer_activation_delay(
 int zmk_input_processor_runtime_set_temp_layer_deactivation_delay(
     const struct device *dev, uint32_t deactivation_delay_ms,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2494,9 +2466,6 @@ int zmk_input_processor_runtime_set_temp_layer_deactivation_delay(
 
 int zmk_input_processor_runtime_set_active_layers(
     const struct device *dev, uint32_t layers, enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2519,9 +2488,6 @@ int zmk_input_processor_runtime_set_active_layers(
 int zmk_input_processor_runtime_set_axis_snap_mode(
     const struct device *dev, uint8_t mode,
     enum zmk_input_processor_runtime_write_mode write_mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2548,9 +2514,6 @@ int zmk_input_processor_runtime_set_axis_snap_mode(
 int zmk_input_processor_runtime_set_axis_snap_threshold(
     const struct device *dev, uint16_t threshold,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2570,9 +2533,6 @@ int zmk_input_processor_runtime_set_axis_snap_threshold(
 int zmk_input_processor_runtime_set_axis_snap_timeout(
     const struct device *dev, uint16_t timeout_ms,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2592,9 +2552,6 @@ int zmk_input_processor_runtime_set_axis_snap_timeout(
 int zmk_input_processor_runtime_set_axis_snap(
     const struct device *dev, uint8_t mode, uint16_t threshold, uint16_t timeout_ms,
     enum zmk_input_processor_runtime_write_mode write_mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2625,9 +2582,6 @@ int zmk_input_processor_runtime_set_axis_snap(
 
 int zmk_input_processor_runtime_set_x_invert(const struct device *dev, bool invert,
                                              enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2646,9 +2600,6 @@ int zmk_input_processor_runtime_set_x_invert(const struct device *dev, bool inve
 
 int zmk_input_processor_runtime_set_y_invert(const struct device *dev, bool invert,
                                              enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2668,9 +2619,6 @@ int zmk_input_processor_runtime_set_y_invert(const struct device *dev, bool inve
 int zmk_input_processor_runtime_set_inertia_window(
     const struct device *dev, uint16_t window_ms,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2693,9 +2641,6 @@ int zmk_input_processor_runtime_set_inertia_window(
 int zmk_input_processor_runtime_set_inertia_interval(
     const struct device *dev, uint16_t interval_ms,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2718,9 +2663,6 @@ int zmk_input_processor_runtime_set_inertia_interval(
 int zmk_input_processor_runtime_set_inertia_threshold(
     const struct device *dev, uint16_t threshold,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev || threshold == 0) {
         return -EINVAL;
     }
@@ -2740,9 +2682,6 @@ int zmk_input_processor_runtime_set_inertia_threshold(
 int zmk_input_processor_runtime_set_inertia_decay(
     const struct device *dev, uint8_t decay_percent,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev || decay_percent > 100) {
         return -EINVAL;
     }
@@ -2762,9 +2701,6 @@ int zmk_input_processor_runtime_set_inertia_decay(
 int zmk_input_processor_runtime_set_inertia_normal_max_output(
     const struct device *dev, uint16_t max_output,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev || max_output > INT16_MAX) {
         return -EINVAL;
     }
@@ -2780,9 +2716,6 @@ int zmk_input_processor_runtime_set_inertia_normal_max_output(
 int zmk_input_processor_runtime_set_inertia_enabled(
     const struct device *dev, bool enabled,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2798,9 +2731,6 @@ int zmk_input_processor_runtime_set_inertia_enabled(
 int zmk_input_processor_runtime_set_inertia_fast_threshold(
     const struct device *dev, uint16_t threshold,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2816,9 +2746,6 @@ int zmk_input_processor_runtime_set_inertia_fast_threshold(
 int zmk_input_processor_runtime_set_inertia_fast_output_percent(
     const struct device *dev, uint16_t percent,
     enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev || percent < 100 || percent > 1000) {
         return -EINVAL;
     }
@@ -2832,9 +2759,6 @@ int zmk_input_processor_runtime_set_inertia_fast_output_percent(
 }
 
 int zmk_input_processor_runtime_set_inertia_notifications(const struct device *dev, bool enabled) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2871,9 +2795,6 @@ void zmk_input_processor_runtime_temp_layer_keep_active(const struct device *dev
 
 int zmk_input_processor_runtime_set_xy_to_scroll_enabled(
     const struct device *dev, bool enabled, enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
@@ -2892,9 +2813,6 @@ int zmk_input_processor_runtime_set_xy_to_scroll_enabled(
 
 int zmk_input_processor_runtime_set_xy_swap_enabled(
     const struct device *dev, bool enabled, enum zmk_input_processor_runtime_write_mode mode) {
-    if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
-        return -ENOTSUP;
-    }
     if (!dev) {
         return -EINVAL;
     }
