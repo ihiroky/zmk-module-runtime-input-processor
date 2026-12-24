@@ -185,10 +185,6 @@ and the setters take a `zmk_input_processor_runtime_write_mode`
 
 ### Configuration Parameters
 
-Enable `CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY=y` to expose
-only scaling changes at runtime. Other processor settings use devicetree
-defaults. Existing saved settings still restore the multiplier and divisor.
-
 - **Scaling Multiplier/Divisor**: Controls pointer speed
   - Example: `2/1` = 2x faster, `1/2` = 0.5x slower
   - Values are applied as: `output = input * multiplier / divisor`
@@ -511,7 +507,7 @@ processor and put the default layer IDs on that processor.
 The converter checks the highest active layer once per motion report. It
 accumulates motion into wheel ticks, with vertical motion taking priority
 when both axes exceed the threshold. An empty mask keeps cursor motion on
-all layers. The converter works with the scaling-only config.
+all layers.
 
 Enable `CONFIG_ZMK_ROKIBO_TRACKBALL_STUDIO_RPC` alongside
 `CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_STUDIO_RPC` to edit the mask. The existing
