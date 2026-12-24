@@ -1,0 +1,16 @@
+description: Rokibo trackball scroll on the split central
+
+compatible: "rokibo,input-processor-trackball"
+
+include: ip_zero_param.yaml
+
+properties:
+  settings-processor:
+    type: phandle
+    required: true
+    description: Runtime scroll processor that stores the scroll layers
+  scroll-tick:
+    type: int
+    required: true
+  invert-scroll-x:
+    type: boolean

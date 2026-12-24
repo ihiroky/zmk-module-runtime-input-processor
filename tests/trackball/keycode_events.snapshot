@@ -1,0 +1,16 @@
+PASS: get info reports the devicetree settings
+PASS: set rejects a layer the keymap does not have
+PASS: set changes only the scroll layers in RAM
+PASS: the runtime scroll processor holds the new mask
+PASS: a paired report waits for sync and gives priority to vertical scrolling
+PASS: horizontal movement accumulates to one inverted wheel tick
+PASS: a scale ratio can be staged on the same processor
+PASS: save commits the combined settings
+PASS: save writes the scroll processor's versioned settings
+PASS: zero disables scrolling
+PASS: an empty mask preserves cursor motion
+PASS: discard restores the saved mask
+PASS: the stored mask and scale ratio reload together
+PASS: old scaling records keep their ratio and use the default layer mask
+PASS: the mask can select only the lower layer
+PASS: an active lower layer does not trigger scrolling under a higher layer

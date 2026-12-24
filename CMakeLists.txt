@@ -11,6 +11,12 @@ if(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR)
     target_sources(app PRIVATE src/events/input_processor_state_changed.c)
     target_sources(app PRIVATE src/events/input_processor_inertia_state_changed.c)
 
+    target_sources_ifdef(CONFIG_ZMK_ROKIBO_TRACKBALL app PRIVATE src/pointing/trackball_scroll.c)
+    target_sources_ifdef(CONFIG_ZMK_ROKIBO_TRACKBALL_STUDIO_RPC app PRIVATE
+                        src/pointing/trackball_scroll_rpc.c)
+    target_sources_ifdef(CONFIG_ZMK_ROKIBO_TRACKBALL_TEST app PRIVATE
+                        src/test/trackball_scroll_test.c)
+
     if(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_TEST)
         target_sources(app PRIVATE src/test/rip_settings_test.c)
     endif()

@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package rokibo.trackball;
+
+message Config {
+    // Bit i selects keymap layer ID i for scrolling.
+    uint32 scroll_layers = 1;
+    // Sensor counts per wheel tick. Larger values scroll slower.
+    uint32 scroll_tick = 2;
+    // Reverse the horizontal scroll direction.
+    bool invert_scroll_x = 3;
+}
+
+message Info {
+    Config config = 1;
+    Config defaults = 2;
+    bool unsaved = 3;
+    uint32 layer_count = 4;
+}
+
+message GetInfoRequest {}
+
+// Changes the settings in RAM. SaveRequest stores them.
+message SetConfigRequest { Config config = 1; }
+
+message SaveRequest {}
+
+message DiscardRequest {}
+
+message Request {
+    oneof request_type {
+        GetInfoRequest get_info = 1;
+        SetConfigRequest set_config = 2;
+        SaveRequest save = 3;
+        DiscardRequest discard = 4;
+    }
+}
+
+message ErrorResponse { string message = 1; }
+
+message Response {
+    oneof response_type {
+        ErrorResponse error = 1;
+        Info info = 2;
+    }
+}
