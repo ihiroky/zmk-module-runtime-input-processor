@@ -96,6 +96,12 @@ properties:
       Each bit represents a layer: bit 0 = layer 0, bit 1 = layer 1, etc.
       If at least one specified layer is active, the processor works.
 
+  scroll-layers:
+    type: array
+    description: |
+      Default keymap layer IDs for a linked trackball scroll processor.
+      An empty list means that motion always moves the cursor.
+
   axis-snap-mode:
     type: int
     default: 0

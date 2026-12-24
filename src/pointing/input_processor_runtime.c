@@ -30,6 +30,7 @@
 #include <zmk/hid.h>
 #include <zmk/keymap.h>
 #include <zmk/keys.h>
+#include <zmk/pointing/trackball_scroll.h>
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
@@ -42,6 +43,8 @@ struct runtime_processor_config {
     const uint16_t *y_codes;
     uint32_t initial_scale_multiplier;
     uint32_t initial_scale_divisor;
+    bool has_scroll_layers;
+    uint32_t initial_scroll_layers;
     int32_t initial_rotation_degrees;
     // Temp-layer behavior references for efficient comparison
     const struct device *temp_layer_transparent_behavior;
@@ -111,6 +114,7 @@ struct runtime_processor_data {
 #endif
     /* Publish both sides of a scale ratio together to input and inertia work. */
     struct k_spinlock scale_lock;
+    atomic_t scroll_layers;
 
     // Current active values (may be temporary from behavior)
     uint32_t scale_multiplier;
@@ -234,6 +238,16 @@ static struct runtime_scale snapshot_scale(struct runtime_processor_data *data, 
                            : (struct runtime_scale){data->scale_multiplier, data->scale_divisor};
     }
     return scale;
+}
+
+uint32_t zmk_trackball_scroll_layers(const struct device *dev, bool defaults) {
+    const struct runtime_processor_config *cfg = dev->config;
+    const struct runtime_processor_data *data = dev->data;
+    return defaults ? cfg->initial_scroll_layers : (uint32_t)atomic_get(&data->scroll_layers);
+}
+
+static bool scroll_layers_valid(uint32_t layers) {
+    return (layers & ~BIT64_MASK(MIN(ZMK_KEYMAP_LAYERS_LEN, 32))) == 0;
 }
 
 static void update_rotation_values(struct runtime_processor_data *data) {
@@ -1106,6 +1120,7 @@ static struct zmk_input_processor_driver_api runtime_processor_driver_api = {
  */
 #define RIP_SETTINGS_SUBSYSTEM_ID "cormoran_rip"
 #define RIP_SETTINGS_BLOB_VERSION 3
+#define RIP_SCROLL_SETTINGS_BLOB_VERSION 4
 
 /*
  * The persisted-on-flash v1 struct for one processor's original 15 settings
@@ -1155,7 +1170,26 @@ struct rip_persist_v3 {
     uint16_t inertia_normal_max_output;
 };
 
-#define RIP_SETTINGS_BLOB_SIZE (1 + sizeof(struct rip_persist_v3))
+struct rip_persist_v4 {
+    struct rip_persist_v3 v3;
+    uint32_t scroll_layers;
+};
+
+#define RIP_SETTINGS_V3_SIZE (1 + sizeof(struct rip_persist_v3))
+#define RIP_SETTINGS_BLOB_SIZE (1 + sizeof(struct rip_persist_v4))
+
+static uint32_t stored_scroll_layers(const struct runtime_processor_config *cfg,
+                                     const uint8_t *buf, size_t len) {
+    if (cfg->has_scroll_layers && len == RIP_SETTINGS_BLOB_SIZE &&
+        buf[0] == RIP_SCROLL_SETTINGS_BLOB_VERSION) {
+        uint32_t layers;
+        memcpy(&layers, &buf[1 + offsetof(struct rip_persist_v4, scroll_layers)], sizeof(layers));
+        if (scroll_layers_valid(layers)) {
+            return layers;
+        }
+    }
+    return cfg->initial_scroll_layers;
+}
 
 BUILD_ASSERT(RIP_SETTINGS_BLOB_SIZE <= CONFIG_ZMK_CUSTOM_SETTINGS_VALUE_MAX_SIZE,
              "runtime input processor settings blob exceeds "
@@ -1203,9 +1237,20 @@ static size_t pack_processor_settings(struct runtime_processor_data *data, uint8
         },
         .inertia_normal_max_output = data->persistent_inertia_normal_max_output,
     };
+    const struct runtime_processor_config *cfg = data->dev->config;
+    if (cfg->has_scroll_layers) {
+        struct rip_persist_v4 scroll_settings = {
+            .v3 = settings,
+            .scroll_layers = zmk_trackball_scroll_layers(data->dev, false),
+        };
+        buf[0] = RIP_SCROLL_SETTINGS_BLOB_VERSION;
+        memcpy(&buf[1], &scroll_settings, sizeof(scroll_settings));
+        return RIP_SETTINGS_BLOB_SIZE;
+    }
+
     buf[0] = RIP_SETTINGS_BLOB_VERSION;
     memcpy(&buf[1], &settings, sizeof(settings));
-    return RIP_SETTINGS_BLOB_SIZE;
+    return RIP_SETTINGS_V3_SIZE;
 }
 
 /* v1 has no inertia fields; start from the current devicetree defaults. */
@@ -1224,7 +1269,8 @@ static int unpack_and_apply_processor_settings(struct runtime_processor_data *da
         settings.inertia_fast_output_percent = data->persistent_inertia_fast_output_percent;
     } else if (len == 1 + sizeof(settings) && buf[0] == 2) {
         memcpy(&settings, &buf[1], sizeof(settings));
-    } else if (len == RIP_SETTINGS_BLOB_SIZE && buf[0] == RIP_SETTINGS_BLOB_VERSION) {
+    } else if ((len == RIP_SETTINGS_V3_SIZE && buf[0] == RIP_SETTINGS_BLOB_VERSION) ||
+               (len == RIP_SETTINGS_BLOB_SIZE && buf[0] == RIP_SCROLL_SETTINGS_BLOB_VERSION)) {
         struct rip_persist_v3 saved;
         memcpy(&saved, &buf[1], sizeof(saved));
         settings = saved.v2;
@@ -1247,6 +1293,8 @@ static int unpack_and_apply_processor_settings(struct runtime_processor_data *da
         data->persistent_scale_multiplier = data->scale_multiplier = v1->scale_multiplier;
         data->persistent_scale_divisor = data->scale_divisor = v1->scale_divisor;
     }
+    const struct runtime_processor_config *cfg = data->dev->config;
+    atomic_set(&data->scroll_layers, stored_scroll_layers(cfg, buf, len));
     if (IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY)) {
         return 0;
     }
@@ -1283,7 +1331,7 @@ static int unpack_and_apply_processor_settings(struct runtime_processor_data *da
     return 0;
 }
 
-#if IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_TEST)
+#if IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_TEST) || IS_ENABLED(CONFIG_ZMK_ROKIBO_TRACKBALL_TEST)
 int zmk_input_processor_runtime_test_apply_legacy_v1(const struct device *dev) {
     if (!dev) {
         return -EINVAL;
@@ -1362,6 +1410,7 @@ static int runtime_processor_init(const struct device *dev) {
     struct runtime_processor_data *data = dev->data;
 
     // Initialize with default values
+    atomic_set(&data->scroll_layers, cfg->initial_scroll_layers);
     K_SPINLOCK(&data->scale_lock) {
         data->persistent_scale_multiplier = data->scale_multiplier = cfg->initial_scale_multiplier;
         data->persistent_scale_divisor = data->scale_divisor = cfg->initial_scale_divisor;
@@ -1523,12 +1572,25 @@ static int commit_write(const struct device *dev,
 #endif
 }
 
+int zmk_trackball_scroll_layers_set(const struct device *dev, uint32_t layers) {
+    const struct runtime_processor_config *cfg = dev->config;
+    struct runtime_processor_data *data = dev->data;
+
+    if (!cfg->has_scroll_layers || !scroll_layers_valid(layers)) {
+        return -EINVAL;
+    }
+
+    atomic_set(&data->scroll_layers, layers);
+    return 0;
+}
+
 // Restore every setting (live value + baseline) to its devicetree default. Used
 // by reset (which then persists) and by discard when nothing is saved on flash.
 static void load_processor_defaults(const struct device *dev) {
     const struct runtime_processor_config *cfg = dev->config;
     struct runtime_processor_data *data = dev->data;
 
+    atomic_set(&data->scroll_layers, cfg->initial_scroll_layers);
     K_SPINLOCK(&data->scale_lock) {
         data->persistent_scale_multiplier = data->scale_multiplier = cfg->initial_scale_multiplier;
         data->persistent_scale_divisor = data->scale_divisor = cfg->initial_scale_divisor;
@@ -1769,6 +1831,11 @@ int zmk_input_processor_runtime_get_config(const struct device *dev, const char 
     return 0;
 }
 
+#define SCROLL_LAYER_BIT(node, prop, i) | BIT64(DT_PROP_BY_IDX(node, prop, i))
+#define INITIAL_SCROLL_LAYERS(n)                                                                   \
+    (0 COND_CODE_1(DT_INST_NODE_HAS_PROP(n, scroll_layers),                                          \
+                   (DT_INST_FOREACH_PROP_ELEM(n, scroll_layers, SCROLL_LAYER_BIT)), ()))
+
 #define RUNTIME_PROCESSOR_INST(n)                                                                  \
     static const uint16_t runtime_x_codes_##n[] = DT_INST_PROP(n, x_codes);                        \
     static const uint16_t runtime_y_codes_##n[] = DT_INST_PROP(n, y_codes);                        \
@@ -1795,6 +1862,8 @@ int zmk_input_processor_runtime_get_config(const struct device *dev, const char 
         .y_codes = runtime_y_codes_##n,                                                            \
         .initial_scale_multiplier = DT_INST_PROP_OR(n, scale_multiplier, 1),                       \
         .initial_scale_divisor = DT_INST_PROP_OR(n, scale_divisor, 1),                             \
+        .has_scroll_layers = DT_INST_NODE_HAS_PROP(n, scroll_layers),                              \
+        .initial_scroll_layers = INITIAL_SCROLL_LAYERS(n),                                         \
         .initial_rotation_degrees = DT_INST_PROP_OR(n, rotation_degrees, 0),                       \
         .temp_layer_transparent_behavior = COND_CODE_1(                                            \
             DT_INST_NODE_HAS_PROP(n, temp_layer_transparent_behavior),                             \
@@ -1984,13 +2053,13 @@ static int save_all_cb(const struct device *dev, void *user_data) {
 /* Discard one processor's unsaved (memory) changes: cancel any pending
  * debounced flush and reload the last-saved values from flash, falling back to
  * devicetree defaults when nothing is saved. Mirrors custom-settings' discard. */
-static int discard_processor_settings_cb(const struct device *dev, void *user_data) {
-    ARG_UNUSED(user_data);
+int zmk_trackball_scroll_settings_discard(const struct device *dev) {
     struct runtime_processor_data *data = dev->data;
     const struct runtime_processor_config *cfg = dev->config;
 
     // Reverting to the on-flash state; drop any pending debounced flush.
-    k_work_cancel_delayable(&data->save_work);
+    struct k_work_sync sync;
+    k_work_cancel_delayable_sync(&data->save_work, &sync);
 
     struct zmk_custom_setting_value value;
     int ret = zmk_custom_setting_read_by_key(RIP_SETTINGS_SUBSYSTEM_ID, cfg->name, &value);
@@ -2003,6 +2072,30 @@ static int discard_processor_settings_cb(const struct device *dev, void *user_da
     }
     raise_state_changed_event(dev);
     return 0;
+}
+
+static int discard_processor_settings_cb(const struct device *dev, void *user_data) {
+    ARG_UNUSED(user_data);
+    return zmk_trackball_scroll_settings_discard(dev);
+}
+
+bool zmk_trackball_scroll_layers_unsaved(const struct device *dev) {
+    const struct runtime_processor_config *cfg = dev->config;
+    struct zmk_custom_setting_value value;
+    uint32_t saved = cfg->initial_scroll_layers;
+
+    if (zmk_custom_setting_read_by_key(RIP_SETTINGS_SUBSYSTEM_ID, cfg->name, &value) == 0 &&
+        value.type == ZMK_CUSTOM_SETTING_VALUE_TYPE_BYTES) {
+        saved = stored_scroll_layers(cfg, value.bytes_value, value.size);
+    }
+    return zmk_trackball_scroll_layers(dev, false) != saved;
+}
+
+int zmk_trackball_scroll_settings_save(const struct device *dev) {
+    struct runtime_processor_data *data = dev->data;
+    struct k_work_sync sync;
+    k_work_cancel_delayable_sync(&data->save_work, &sync);
+    return save_processor_settings_now(dev);
 }
 
 #if IS_ENABLED(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_TEST)

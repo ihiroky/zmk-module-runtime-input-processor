@@ -1,0 +1,41 @@
+#include "trackball-layout.dtsi"
+#include <dt-bindings/zmk/keys.h>
+#include <behaviors.dtsi>
+#include <zephyr/dt-bindings/input/input-event-codes.h>
+#include <input/processors/runtime-input-processor.dtsi>
+#include <dt-bindings/zmk/kscan_mock.h>
+
+/ {
+    trackball_motion: trackball_motion {
+        compatible = "rokibo,input-processor-trackball";
+        #input-processor-cells = <0>;
+        settings-processor = <&scroll_runtime_input_processor>;
+        scroll-tick = <16>;
+        invert-scroll-x;
+    };
+
+    keymap {
+        compatible = "zmk,keymap";
+
+        default_layer {
+            bindings = <&kp A &kp B &kp C &kp D>;
+        };
+
+        scroll_layer {
+            bindings = <&trans &trans &trans &trans>;
+        };
+    };
+};
+
+// Keep the simulation running until settings are loaded.
+&kscan {
+    events = <
+        ZMK_MOCK_PRESS(0,0,100)
+        ZMK_MOCK_RELEASE(0,0,10)
+    >;
+};
+
+&scroll_runtime_input_processor {
+    scroll-layers = <1>;
+    scale-divisor = <1>;
+};

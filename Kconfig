@@ -10,6 +10,22 @@ config ZMK_RUNTIME_INPUT_PROCESSOR_SCALING_ONLY
       Keep other processor settings at their devicetree values. Restore
       the scale ratio from existing persisted settings.
 
+config ZMK_ROKIBO_TRACKBALL
+    bool
+    default y
+    depends on DT_HAS_ROKIBO_INPUT_PROCESSOR_TRACKBALL_ENABLED
+
+config ZMK_ROKIBO_TRACKBALL_STUDIO_RPC
+    bool "Edit trackball scroll layers over Studio RPC"
+    depends on ZMK_ROKIBO_TRACKBALL && ZMK_RUNTIME_INPUT_PROCESSOR_STUDIO_RPC
+    help
+      The rokibo__trackball Studio subsystem edits the scroll layers in
+      the settings of the linked runtime input processor.
+
+config ZMK_ROKIBO_TRACKBALL_TEST
+    bool "Run the trackball RPC test at startup"
+    depends on ZMK_ROKIBO_TRACKBALL_STUDIO_RPC
+
 config ZMK_RUNTIME_INPUT_PROCESSOR_INERTIA_WINDOW_SLICES
     int "Number of time slices in an inertia measurement window"
     range 4 254

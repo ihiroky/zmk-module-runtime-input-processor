@@ -485,6 +485,42 @@ When you press and hold the snap behavior key:
 2. Temporary snap settings are applied (with 1000ms timeout)
 3. When you release the key, original settings are restored
 
+## Trackball scroll layers
+
+Place the trackball converter before the mouse and scroll runtime
+processors in your listener. Point its `settings-processor` at the scroll
+processor and put the default layer IDs on that processor.
+
+```dts
+/ {
+    trackball_motion: trackball_motion {
+        compatible = "rokibo,input-processor-trackball";
+        #input-processor-cells = <0>;
+        settings-processor = <&scroll_runtime_input_processor>;
+        scroll-tick = <16>;
+        invert-scroll-x;
+    };
+};
+
+&scroll_runtime_input_processor {
+    scroll-layers = <6>;
+    scale-divisor = <1>;
+};
+```
+
+The converter checks the highest active layer once per motion report. It
+accumulates motion into wheel ticks, with vertical motion taking priority
+when both axes exceed the threshold. An empty mask keeps cursor motion on
+all layers. The converter works with the scaling-only config.
+
+Enable `CONFIG_ZMK_ROKIBO_TRACKBALL_STUDIO_RPC` alongside
+`CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_STUDIO_RPC` to edit the mask. The existing
+`rokibo__trackball` RPC remains available to Rokibo Studio. The mask and
+scroll ratio are saved in the linked processor's `cormoran_rip` setting.
+Earlier processor records still restore their ratios. The old
+`rokibo__trackball/scroll_layers` key is no longer read, so upgrading starts
+with the devicetree layer list.
+
 ## Development Guide
 
 ### Setup
