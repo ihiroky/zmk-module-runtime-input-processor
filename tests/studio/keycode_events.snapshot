@@ -4,4 +4,5 @@ PASS: rip_inertia_latest_bucket_compensation
 PASS: rip_inertia_ring_wrap
 PASS: rip_inertia_axis_history
 PASS: rip_inertia_decay_reverse_scroll
+PASS: rip_scaling_large_values
 PASS: rip_settings_write_modes rot=43 legacy_v1_v2=ok
