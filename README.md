@@ -189,6 +189,7 @@ and the setters take a `zmk_input_processor_runtime_write_mode`
   - Example: `2/1` = 2x faster, `1/2` = 0.5x slower
   - Values are applied as: `output = input * multiplier / divisor`
   - Remainders are tracked for precise scaling
+  - Results are limited to the range -32767 to 32767
 
 - **Inertia**: Starts continuous input after rapid same-direction movement
   - `inertia-enabled` enables the feature per processor (off by default;

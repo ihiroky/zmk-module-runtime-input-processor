@@ -348,19 +348,20 @@ static int scale_val(struct input_event *event, uint32_t mul, uint32_t div,
         return ZMK_INPUT_PROC_CONTINUE;
     }
 
-    int16_t value_mul = event->value * (int16_t)mul;
+    /* The product and both parts of the ratio can exceed 16 bits. */
+    int64_t value_mul = (int64_t)event->value * mul;
 
     if (state && state->remainder) {
         value_mul += *state->remainder;
     }
 
-    int16_t scaled = value_mul / (int16_t)div;
+    int32_t scaled = CLAMP(value_mul / (int64_t)div, -INT16_MAX, INT16_MAX);
 
     if (state && state->remainder) {
-        *state->remainder = value_mul - (scaled * (int16_t)div);
+        *state->remainder = CLAMP(value_mul % (int64_t)div, INT16_MIN, INT16_MAX);
     }
 
-    LOG_DBG("scaled %d with %d/%d to %d", event->value, mul, div, scaled);
+    LOG_DBG("scaled %d with %u/%u to %d", event->value, mul, div, scaled);
 
     event->value = scaled;
     return 0;
