@@ -10,11 +10,13 @@ config ZMK_ROKIBO_TRACKBALL
     depends on DT_HAS_ROKIBO_INPUT_PROCESSOR_TRACKBALL_ENABLED
 
 config ZMK_ROKIBO_TRACKBALL_STUDIO_RPC
-    bool "Edit trackball scroll layers over Studio RPC"
+    bool "Edit trackball settings over Studio RPC"
     depends on ZMK_ROKIBO_TRACKBALL && ZMK_RUNTIME_INPUT_PROCESSOR_STUDIO_RPC
+    select CRC
     help
-      The rokibo__trackball Studio subsystem edits the scroll layers in
-      the settings of the linked runtime input processor.
+      The rokibo__trackball Studio subsystem edits the scroll layers and the
+      pointer and scroll scales in the settings of the linked runtime input
+      processors.
 
 config ZMK_ROKIBO_TRACKBALL_TEST
     bool "Run the trackball RPC test at startup"

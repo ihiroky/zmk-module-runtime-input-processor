@@ -9,6 +9,11 @@ properties:
     type: phandle
     required: true
     description: Runtime scroll processor that stores the scroll layers
+  pointer-processor:
+    type: phandle
+    description: |
+      Runtime processor that scales pointer motion. Lets the Studio RPC change
+      the pointer scale.
   scroll-tick:
     type: int
     required: true

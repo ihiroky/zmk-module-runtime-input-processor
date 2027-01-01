@@ -1,3 +1,5 @@
+PASS: the test storage is ready
+PASS: a locked keyboard can be read but not changed
 PASS: get info reports the devicetree settings
 PASS: set rejects a layer the keymap does not have
 PASS: set changes only the scroll layers in RAM
@@ -14,3 +16,22 @@ PASS: the stored mask and scale ratio reload together
 PASS: old scaling records keep their ratio and use the default layer mask
 PASS: the mask can select only the lower layer
 PASS: an active lower layer does not trigger scrolling under a higher layer
+PASS: apply reduces the ratios and stores every value
+PASS: apply writes only the changed record
+PASS: apply keeps the values it was not given
+PASS: apply can turn scrolling off
+PASS: the revision depends only on the values
+PASS: apply does not write unchanged values
+PASS: one invalid value rejects the whole request
+PASS: apply accepts the largest and smallest ratios
+PASS: apply rejects an outdated revision
+PASS: apply accepts the current revision
+PASS: apply leaves changes staged by another request alone
+PASS: discard covers the pointer scale
+PASS: apply finishes a scheduled save first
+PASS: apply stops if the scheduled save fails
+PASS: a temporary scale is neither reported nor stored
+PASS: a failed write restores the old values
+PASS: a failed second write also restores the first record
+PASS: apply reports when it cannot restore the first record
+PASS: changes can be discarded after a failed save

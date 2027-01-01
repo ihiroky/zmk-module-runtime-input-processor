@@ -13,10 +13,8 @@
  * survive a settings backend reload, not just an in-RAM cache.
  *
  * This runs from a SYS_INIT hook at APPLICATION level, i.e. before ZMK
- * main() calls settings_subsys_init()/settings_load() - so it registers its
- * own minimal fake in-RAM struct settings_store first (mirroring
- * zmk-feature-custom-settings' own src/test/custom_settings_test.c
- * test_settings_backend_init/test_settings_save/test_settings_load), then:
+ * main() calls settings_subsys_init()/settings_load() - so it registers
+ * the fake in-RAM settings store in fake_settings.c first, then:
  *
  *  1. Writes a new persistent scaling value through the ordinary firmware
  *     API (what the Studio RPC handlers call) and force-flushes the
@@ -48,6 +46,8 @@
 #include <zmk/events/input_processor_inertia_state_changed.h>
 #include <zmk/pointing/input_processor_runtime.h>
 
+#include "fake_settings.h"
+
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
 /* processor-label of tests/studio/native_sim.keymap's runtime_input_processor. */
@@ -75,114 +75,6 @@ static int test_inertia_state_listener(const zmk_event_t *eh) {
 
 ZMK_LISTENER(test_inertia_state, test_inertia_state_listener);
 ZMK_SUBSCRIPTION(test_inertia_state, zmk_input_processor_inertia_state_changed);
-
-/* --- Minimal fake in-RAM settings backend -------------------------------
- * ZMK main() normally calls settings_subsys_init() + settings_load() after
- * every SYS_INIT level has run, so this SYS_INIT-driven test cannot rely on
- * a real (flash-backed) settings store existing yet. Register a fake one
- * ourselves instead, exactly like zmk-feature-custom-settings' own
- * src/test/custom_settings_test.c does. */
-#define TEST_SETTINGS_STORAGE_CAPACITY 4
-
-struct test_settings_record {
-    bool present;
-    char name[SETTINGS_MAX_NAME_LEN];
-    uint8_t data[CONFIG_ZMK_CUSTOM_SETTINGS_VALUE_MAX_SIZE];
-    size_t len;
-};
-
-static struct test_settings_record test_settings_storage[TEST_SETTINGS_STORAGE_CAPACITY];
-
-static struct test_settings_record *test_settings_find_record(const char *name) {
-    for (size_t i = 0; i < ARRAY_SIZE(test_settings_storage); i++) {
-        if (test_settings_storage[i].present &&
-            strncmp(test_settings_storage[i].name, name, sizeof(test_settings_storage[i].name)) ==
-                0) {
-            return &test_settings_storage[i];
-        }
-    }
-    return NULL;
-}
-
-static ssize_t test_settings_read_cb(void *cb_arg, void *data, size_t len) {
-    const struct test_settings_record *record = cb_arg;
-    size_t read_len = MIN(record->len, len);
-    memcpy(data, record->data, read_len);
-    return read_len;
-}
-
-static int test_settings_load(struct settings_store *cs, const struct settings_load_arg *arg) {
-    ARG_UNUSED(cs);
-
-    int first_error = 0;
-    for (size_t i = 0; i < ARRAY_SIZE(test_settings_storage); i++) {
-        struct test_settings_record *record = &test_settings_storage[i];
-        if (!record->present) {
-            continue;
-        }
-        int ret = settings_call_set_handler(record->name, record->len, test_settings_read_cb,
-                                            record, arg);
-        if (ret < 0 && first_error == 0) {
-            first_error = ret;
-        }
-    }
-    return first_error;
-}
-
-static int test_settings_save(struct settings_store *cs, const char *name, const char *value,
-                              size_t val_len) {
-    ARG_UNUSED(cs);
-
-    struct test_settings_record *record = test_settings_find_record(name);
-    if (value == NULL) {
-        if (record) {
-            record->present = false;
-        }
-        return 0;
-    }
-
-    if (val_len > sizeof(record->data)) {
-        return -EMSGSIZE;
-    }
-    if (strlen(name) >= SETTINGS_MAX_NAME_LEN) {
-        return -ENAMETOOLONG;
-    }
-
-    if (!record) {
-        for (size_t i = 0; i < ARRAY_SIZE(test_settings_storage); i++) {
-            if (!test_settings_storage[i].present) {
-                record = &test_settings_storage[i];
-                break;
-            }
-        }
-    }
-    if (!record) {
-        return -ENOMEM;
-    }
-
-    record->present = true;
-    strcpy(record->name, name);
-    memcpy(record->data, value, val_len);
-    record->len = val_len;
-    return 0;
-}
-
-static const struct settings_store_itf test_settings_itf = {
-    .csi_load = test_settings_load,
-    .csi_save = test_settings_save,
-};
-
-static struct settings_store test_settings_store = {.cs_itf = &test_settings_itf};
-
-static int test_settings_backend_init(void) {
-    int ret = settings_subsys_init();
-    if (ret < 0) {
-        return ret;
-    }
-    settings_src_register(&test_settings_store);
-    settings_dst_register(&test_settings_store);
-    return 0;
-}
 
 /* --- The actual persistence round-trip test ----------------------------- */
 
@@ -992,7 +884,7 @@ static int test_scaling_large_values(void) {
 }
 
 static int rip_settings_test_init(void) {
-    int ret = test_settings_backend_init();
+    int ret = fake_settings_init();
     if (ret < 0) {
         LOG_ERR("FAIL: rip_settings_persist_reload backend_init ret=%d", ret);
         return 0; // Never fail boot because of a test failure.

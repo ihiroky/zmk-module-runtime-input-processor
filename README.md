@@ -482,7 +482,7 @@ When you press and hold the snap behavior key:
 2. Temporary snap settings are applied (with 1000ms timeout)
 3. When you release the key, original settings are restored
 
-## Trackball scroll layers
+## Trackball settings
 
 Place the trackball converter before the mouse and scroll runtime
 processors in your listener. Point its `settings-processor` at the scroll
@@ -494,6 +494,7 @@ processor and put the default layer IDs on that processor.
         compatible = "rokibo,input-processor-trackball";
         #input-processor-cells = <0>;
         settings-processor = <&scroll_runtime_input_processor>;
+        pointer-processor = <&mouse_runtime_input_processor>;
         scroll-tick = <16>;
         invert-scroll-x;
     };
@@ -511,9 +512,16 @@ when both axes exceed the threshold. An empty mask keeps cursor motion on
 all layers.
 
 Enable `CONFIG_ZMK_ROKIBO_TRACKBALL_STUDIO_RPC` alongside
-`CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_STUDIO_RPC` to edit the mask. The existing
-`rokibo__trackball` RPC remains available to Rokibo Studio. The mask and
-scroll ratio are saved in the linked processor's `cormoran_rip` setting.
+`CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_STUDIO_RPC` to read and change the scroll
+layers, scroll scale and pointer scale through the `rokibo__trackball` RPC. The
+pointer scale needs `pointer-processor`, which is optional.
+
+`Apply` checks every value, stores them in one request and restores the old
+values if a write fails. See
+[`trackball.proto`](proto/rokibo/trackball/trackball.proto) for the requests and
+error codes. `SetConfig`, `Save` and `Discard` still work for older clients.
+
+The settings are saved in the linked processors' `cormoran_rip` settings.
 Earlier processor records still restore their ratios. The old
 `rokibo__trackball/scroll_layers` key is no longer read, so upgrading starts
 with the devicetree layer list.
