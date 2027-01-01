@@ -9,11 +9,16 @@
 #include <pb_decode.h>
 #include <pb_encode.h>
 #include <zephyr/logging/log.h>
+#if IS_ENABLED(CONFIG_ZMK_CUSTOM_SETTINGS)
+#include <cormoran/zmk/custom_settings.h>
+#endif
 #include <zmk/event_manager.h>
 #include <zmk/events/input_processor_state_changed.h>
 #include <zmk/keymap.h>
 #include <zmk/pointing/input_processor_runtime.h>
+#include <zmk/studio/core.h>
 #include <zmk/studio/custom.h>
+#include <zmk/studio/rpc.h>
 #include <zmk/workqueue.h>
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
@@ -115,6 +120,38 @@ static int handle_discard_all_settings(const cormoran_rip_DiscardAllSettingsRequ
 static int handle_reset_all_settings(const cormoran_rip_ResetAllSettingsRequest *req,
                                      cormoran_rip_Response *resp);
 
+/* Reading is allowed while Studio is locked. New requests need an unlocked session
+ * unless they are listed here. */
+static bool request_requires_unlock(pb_size_t which_request_type) {
+    switch (which_request_type) {
+    case cormoran_rip_Request_list_input_processors_tag:
+    case cormoran_rip_Request_get_input_processor_tag:
+    case cormoran_rip_Request_get_layer_info_tag:
+    case cormoran_rip_Request_set_inertia_notifications_tag:
+        return false;
+    default:
+        return true;
+    }
+}
+
+/* ZMK Studio's settings reset calls the registered functions in the order of their names. This
+ * one has to come after custom_settings, which erases the stored records. Discarding then loads
+ * the defaults and cancels a scheduled save, which would store the old values again. */
+static int rip_settings_reset(void) {
+#if IS_ENABLED(CONFIG_ZMK_CUSTOM_SETTINGS)
+    /* This runs on the Studio RPC thread, whose stack and transport the change notifications
+     * would exhaust. */
+    zmk_custom_settings_notify_suppress_begin();
+    int ret = zmk_input_processor_runtime_discard_all();
+    zmk_custom_settings_notify_suppress_end();
+    return ret;
+#else
+    return 0;
+#endif
+}
+
+ZMK_RPC_SUBSYSTEM_SETTINGS_RESET(runtime_input_processor, rip_settings_reset);
+
 /**
  * Main request handler for the custom RPC subsystem.
  */
@@ -132,6 +169,16 @@ static bool rip_rpc_handle_request(const zmk_custom_CallRequest *raw_request,
         LOG_WRN("Failed to decode rip request: %s", PB_GET_ERROR(&req_stream));
         cormoran_rip_ErrorResponse err = cormoran_rip_ErrorResponse_init_zero;
         snprintf(err.message, sizeof(err.message), "Failed to decode request");
+        resp->which_response_type = cormoran_rip_Response_error_tag;
+        resp->response_type.error = err;
+        return true;
+    }
+
+    if (request_requires_unlock(req.which_request_type) &&
+        zmk_studio_core_get_lock_state() != ZMK_STUDIO_CORE_LOCK_STATE_UNLOCKED) {
+        cormoran_rip_ErrorResponse err = cormoran_rip_ErrorResponse_init_zero;
+        err.code = cormoran_rip_ErrorCode_ERROR_CODE_LOCKED;
+        snprintf(err.message, sizeof(err.message), "Studio must be unlocked to change settings");
         resp->which_response_type = cormoran_rip_Response_error_tag;
         resp->response_type.error = err;
         return true;

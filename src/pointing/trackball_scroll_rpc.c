@@ -28,7 +28,7 @@ BUILD_ASSERT(rokibo_trackball_Request_size <=
                  CONFIG_ZMK_STUDIO_RPC_CUSTOM_SUBSYSTEM_REQUEST_PAYLOAD_MAX_BYTES,
              "The largest request must fit the Studio custom request payload");
 
-#define API_VERSION 1
+#define API_VERSION 2
 #define MAX_NUMERATOR 65535
 #define MAX_DENOMINATOR 10000
 

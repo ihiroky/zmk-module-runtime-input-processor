@@ -30,6 +30,7 @@ message Info {
     bool unsaved = 3;
     uint32 layer_count = 4;
     // 0: firmware without Apply, error codes and the fields below.
+    // 2: ZMK Studio's settings reset takes effect without a Discard, here and for combos.
     uint32 api_version = 5;
     // Opaque. Equal values mean equal settings.
     uint32 revision = 6;

@@ -1,5 +1,8 @@
 PASS: the test storage is ready
 PASS: a locked keyboard can be read but not changed
+PASS: the older RPC can read but not change a locked keyboard
+PASS: the generic settings RPC needs an unlocked keyboard too
+PASS: the older RPC still works once unlocked
 PASS: get info reports the devicetree settings
 PASS: set rejects a layer the keymap does not have
 PASS: set changes only the scroll layers in RAM
@@ -35,3 +38,6 @@ PASS: a failed write restores the old values
 PASS: a failed second write also restores the first record
 PASS: apply reports when it cannot restore the first record
 PASS: changes can be discarded after a failed save
+PASS: the settings differ before the reset
+PASS: a settings reset takes effect without another request
+PASS: the scheduled save does not bring the old values back
