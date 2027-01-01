@@ -383,7 +383,16 @@ message Request {
     }
 }
 
-message ErrorResponse { string message = 1; }
+// The numbers match ErrorCode in proto/rokibo/trackball/trackball.proto.
+enum ErrorCode {
+    ERROR_CODE_UNSPECIFIED = 0;
+    ERROR_CODE_LOCKED = 1;
+}
+
+message ErrorResponse {
+    string message = 1;
+    ErrorCode code = 2;
+}
 
 message Response {
     reserved 28, 29;

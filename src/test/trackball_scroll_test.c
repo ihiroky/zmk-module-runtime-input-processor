@@ -21,10 +21,12 @@
 #include <zmk/keymap.h>
 #include <zmk/pointing/input_processor_runtime.h>
 #include <zmk/pointing/trackball_scroll.h>
+#include <cormoran/rip/custom.pb.h>
 #include <rokibo/trackball/trackball.pb.h>
 #include <zmk/event_manager.h>
 #include <zmk/studio/core.h>
 #include <zmk/studio/custom.h>
+#include <zmk/studio/rpc.h>
 
 #include "fake_settings.h"
 
@@ -46,10 +48,12 @@ static bool read_payload(pb_istream_t *stream, const pb_field_t *field, void **a
     return true;
 }
 
-static bool call(const Request *request, Response *response) {
+static bool call_subsystem(const char *name, const pb_msgdesc_t *request_fields,
+                           const void *request, const pb_msgdesc_t *response_fields,
+                           void *response) {
     const struct zmk_rpc_custom_subsystem *found = NULL;
     STRUCT_SECTION_FOREACH(zmk_rpc_custom_subsystem, subsystem) {
-        if (strcmp(subsystem->identifier, "rokibo__trackball") == 0) {
+        if (strcmp(subsystem->identifier, name) == 0) {
             found = subsystem;
         }
     }
@@ -59,7 +63,7 @@ static bool call(const Request *request, Response *response) {
 
     zmk_custom_CallRequest raw = zmk_custom_CallRequest_init_zero;
     pb_ostream_t out = pb_ostream_from_buffer(raw.payload.bytes, sizeof(raw.payload.bytes));
-    if (!pb_encode(&out, rokibo_trackball_Request_fields, request)) {
+    if (!pb_encode(&out, request_fields, request)) {
         return false;
     }
     raw.payload.size = out.bytes_written;
@@ -79,9 +83,26 @@ static bool call(const Request *request, Response *response) {
     unwrapped.payload.funcs.decode = read_payload;
     unwrapped.payload.arg = &payload;
     pb_istream_t in = pb_istream_from_buffer(encoded, out.bytes_written);
-    *response = (Response)rokibo_trackball_Response_init_zero;
     return pb_decode(&in, zmk_custom_CallResponse_fields, &unwrapped) &&
-           pb_decode(&payload, rokibo_trackball_Response_fields, response);
+           pb_decode(&payload, response_fields, response);
+}
+
+static bool call(const Request *request, Response *response) {
+    *response = (Response)rokibo_trackball_Response_init_zero;
+    return call_subsystem("rokibo__trackball", rokibo_trackball_Request_fields, request,
+                          rokibo_trackball_Response_fields, response);
+}
+
+/* Returns the error code, or -1 if the request succeeded. */
+static int call_rip(cormoran_rip_Request request) {
+    cormoran_rip_Response response = cormoran_rip_Response_init_zero;
+    if (!call_subsystem("cormoran_rip", cormoran_rip_Request_fields, &request,
+                        cormoran_rip_Response_fields, &response)) {
+        return -2;
+    }
+    return response.which_response_type == cormoran_rip_Response_error_tag
+               ? (int)response.response_type.error.code
+               : -1;
 }
 
 #define EXPECT(cond, name)                                                                         \
@@ -257,7 +278,7 @@ static void run_apply(void) {
     zmk_trackball_scroll_settings_discard(pointer);
 
     EXPECT(apply_ok(APPLY(LAYERS(2), SCROLL(4, 2), POINTER(150, 100)), &resp) &&
-               info->api_version == 1 && info->config.pointer_scale.numerator == 3 &&
+               info->api_version == 2 && info->config.pointer_scale.numerator == 3 &&
                info->config.pointer_scale.denominator == 2 && stores(2, 2, 1, 3, 2),
            "apply reduces the ratios and stores every value");
     const uint32_t revision = get_info().revision;
@@ -356,6 +377,47 @@ static void run_apply(void) {
            "changes can be discarded after a failed save");
 }
 
+static void run_rip_lock(void) {
+    const cormoran_rip_Request write = {.which_request_type =
+                                            cormoran_rip_Request_set_scale_multiplier_tag,
+                                        .request_type.set_scale_multiplier = {
+                                            .id = zmk_input_processor_runtime_get_id(pointer),
+                                            .value = 5,
+                                            .write_mode = cormoran_rip_WriteMode_WRITE_MODE_MEMORY,
+                                        }};
+    const cormoran_rip_Request discard = {.which_request_type =
+                                              cormoran_rip_Request_discard_all_settings_tag};
+    const cormoran_rip_Request read = {.which_request_type =
+                                           cormoran_rip_Request_get_layer_info_tag};
+
+    EXPECT(call_rip(write) == cormoran_rip_ErrorCode_ERROR_CODE_LOCKED &&
+               call_rip(discard) == cormoran_rip_ErrorCode_ERROR_CODE_LOCKED &&
+               holds(2, 1, 1, 1, 1) && call_rip(read) == -1,
+           "the older RPC can read but not change a locked keyboard");
+    EXPECT(zmk_custom_setting_find("cormoran_rip", "mouse")->write_permission ==
+               ZMK_CUSTOM_SETTING_PERMISSION_SECURE,
+           "the generic settings RPC needs an unlocked keyboard too");
+    zmk_studio_core_unlock();
+    EXPECT(call_rip(write) == -1 && holds(2, 1, 1, 5, 1) && call_rip(discard) == -1 &&
+               holds(2, 1, 1, 1, 1),
+           "the older RPC still works once unlocked");
+}
+
+static void run_reset(void) {
+    /* Start from stored values that differ from the defaults, with a save scheduled. */
+    Response resp;
+    EXPECT(apply_ok(APPLY(LAYERS(1), SCROLL(7, 1), POINTER(9, 1)), &resp),
+           "the settings differ before the reset");
+    zmk_input_processor_runtime_set_scaling(scroll, 8, 1,
+                                            ZMK_INPUT_PROCESSOR_RUNTIME_WRITE_MODE_PERSIST);
+    int failures = 0;
+    ZMK_RPC_SUBSYSTEM_SETTINGS_RESET_FOREACH(subsystem) { failures += subsystem->callback() < 0; }
+    EXPECT(failures == 0 && !get_info().unsaved && holds(2, 1, 1, 1, 1),
+           "a settings reset takes effect without another request");
+    EXPECT(zmk_trackball_settings_flush(scroll) == 0 && stores(2, 1, 1, 1, 1),
+           "the scheduled save does not bring the old values back");
+}
+
 static int on_initialized(const zmk_event_t *event) {
     static bool done;
     if (done) {
@@ -363,13 +425,14 @@ static int on_initialized(const zmk_event_t *event) {
     }
     done = true;
     EXPECT(fake_settings_init() == 0, "the test storage is ready");
-    EXPECT(get_info().api_version == 1 &&
+    EXPECT(get_info().api_version == 2 &&
                apply_fails(APPLY(LAYERS(1)), rokibo_trackball_ErrorCode_ERROR_CODE_LOCKED) &&
                holds(2, 1, 1, 1, 1),
            "a locked keyboard can be read but not changed");
-    zmk_studio_core_unlock();
+    run_rip_lock();
     run();
     run_apply();
+    run_reset();
     return ZMK_EV_EVENT_BUBBLE;
 }
 
