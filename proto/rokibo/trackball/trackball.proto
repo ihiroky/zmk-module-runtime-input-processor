@@ -2,30 +2,61 @@ syntax = "proto3";
 
 package rokibo.trackball;
 
+// A factor of numerator / denominator. It does not have to be in lowest terms:
+// 1.5 may be sent as 150/100. The device reduces it before storing. Info may
+// report a ratio outside these ranges if it was set through cormoran_rip.
+message Ratio {
+    uint32 numerator = 1;    // 1 to 65535
+    uint32 denominator = 2;  // 1 to 10000
+}
+
 message Config {
     // Bit i selects keymap layer ID i for scrolling.
     uint32 scroll_layers = 1;
-    // Sensor counts per wheel tick. Larger values scroll slower.
+    // Sensor counts per wheel tick. Larger values scroll slower. Read-only.
     uint32 scroll_tick = 2;
-    // Reverse the horizontal scroll direction.
+    // Reverse the horizontal scroll direction. Read-only.
     bool invert_scroll_x = 3;
+    // Since api_version 1. Unset if the firmware does not link the processor.
+    // SetConfig ignores both; change them with Apply.
+    Ratio pointer_scale = 4;
+    Ratio scroll_scale = 5;
 }
 
 message Info {
     Config config = 1;
     Config defaults = 2;
+    // The device holds changes that are not stored yet.
     bool unsaved = 3;
     uint32 layer_count = 4;
+    // 0: firmware without Apply, error codes and the fields below.
+    uint32 api_version = 5;
+    // Opaque. Equal values mean equal settings.
+    uint32 revision = 6;
 }
 
 message GetInfoRequest {}
 
-// Changes the settings in RAM. SaveRequest stores them.
+// Changes the scroll layers in RAM. SaveRequest stores them.
+// Kept for clients that predate Apply.
 message SetConfigRequest { Config config = 1; }
 
+// Stores the changes staged in RAM.
 message SaveRequest {}
 
 message DiscardRequest {}
+
+// Since api_version 1. Validates and stores every field that is set, or
+// changes nothing. Answers with the resulting Info. Changes staged by another
+// request must be saved or discarded first.
+message ApplyRequest {
+    // Info.revision the change is based on. If unset, skips the conflict check.
+    optional uint32 expected_revision = 1;
+    // 0 is a valid value: no layer scrolls.
+    optional uint32 scroll_layers = 2;
+    Ratio pointer_scale = 3;
+    Ratio scroll_scale = 4;
+}
 
 message Request {
     oneof request_type {
@@ -33,10 +64,28 @@ message Request {
         SetConfigRequest set_config = 2;
         SaveRequest save = 3;
         DiscardRequest discard = 4;
+        ApplyRequest apply = 5;
     }
 }
 
-message ErrorResponse { string message = 1; }
+// Other Rokibo subsystems use the same numbers.
+enum ErrorCode {
+    ERROR_CODE_UNSPECIFIED = 0;
+    ERROR_CODE_LOCKED = 1;
+    ERROR_CODE_INVALID_ARGUMENT = 2;
+    ERROR_CODE_CONFLICT = 3;
+    ERROR_CODE_UNSAVED_CHANGES = 4;
+    ERROR_CODE_UNSUPPORTED = 5;
+    ERROR_CODE_STORAGE_FAILED = 6;
+    ERROR_CODE_STATE_UNKNOWN = 7;
+    ERROR_CODE_PERIPHERAL_UNAVAILABLE = 8;
+}
+
+message ErrorResponse {
+    // For logs. Clients decide by code.
+    string message = 1;
+    ErrorCode code = 2;
+}
 
 message Response {
     oneof response_type {

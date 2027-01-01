@@ -10,6 +10,7 @@
         compatible = "rokibo,input-processor-trackball";
         #input-processor-cells = <0>;
         settings-processor = <&scroll_runtime_input_processor>;
+        pointer-processor = <&mouse_runtime_input_processor>;
         scroll-tick = <16>;
         invert-scroll-x;
     };

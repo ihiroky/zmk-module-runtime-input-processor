@@ -15,10 +15,10 @@ if(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR)
     target_sources_ifdef(CONFIG_ZMK_ROKIBO_TRACKBALL_STUDIO_RPC app PRIVATE
                         src/pointing/trackball_scroll_rpc.c)
     target_sources_ifdef(CONFIG_ZMK_ROKIBO_TRACKBALL_TEST app PRIVATE
-                        src/test/trackball_scroll_test.c)
+                        src/test/trackball_scroll_test.c src/test/fake_settings.c)
 
     if(CONFIG_ZMK_RUNTIME_INPUT_PROCESSOR_TEST)
-        target_sources(app PRIVATE src/test/rip_settings_test.c)
+        target_sources(app PRIVATE src/test/rip_settings_test.c src/test/fake_settings.c)
     endif()
 
     # This is enabled only by the Renode test snippet. Keeping the transport

@@ -12,6 +12,7 @@
 #include <pb_decode.h>
 #include <pb_encode.h>
 #include <zephyr/logging/log.h>
+#include <zephyr/settings/settings.h>
 #include <zephyr/sys/iterable_sections.h>
 
 #include <cormoran/zmk/custom_settings.h>
@@ -22,7 +23,10 @@
 #include <zmk/pointing/trackball_scroll.h>
 #include <rokibo/trackball/trackball.pb.h>
 #include <zmk/event_manager.h>
+#include <zmk/studio/core.h>
 #include <zmk/studio/custom.h>
+
+#include "fake_settings.h"
 
 LOG_MODULE_DECLARE(zmk, CONFIG_ZMK_LOG_LEVEL);
 
@@ -144,7 +148,9 @@ static void run(void) {
            "a scale ratio can be staged on the same processor");
 
     req = (Request){.which_request_type = rokibo_trackball_Request_save_tag};
-    EXPECT(call(&req, &resp) && !info->unsaved, "save commits the combined settings");
+    EXPECT(call(&req, &resp) && resp.which_response_type == rokibo_trackball_Response_info_tag &&
+               !info->unsaved,
+           "save commits the combined settings");
     struct zmk_custom_setting_value saved;
     EXPECT(zmk_custom_setting_read_by_key("cormoran_rip", "scroll", &saved) == 0 &&
                saved.type == ZMK_CUSTOM_SETTING_VALUE_TYPE_BYTES && saved.size > 1 &&
@@ -186,8 +192,184 @@ static void run(void) {
            "an active lower layer does not trigger scrolling under a higher layer");
 }
 
+static const struct device *const scroll =
+    DEVICE_DT_GET(DT_NODELABEL(scroll_runtime_input_processor));
+static const struct device *const pointer =
+    DEVICE_DT_GET(DT_NODELABEL(mouse_runtime_input_processor));
+
+static bool apply(rokibo_trackball_ApplyRequest values, Response *resp) {
+    const Request req = {.which_request_type = rokibo_trackball_Request_apply_tag,
+                         .request_type.apply = values};
+    return call(&req, resp);
+}
+
+static bool apply_ok(rokibo_trackball_ApplyRequest values, Response *resp) {
+    return apply(values, resp) && resp->which_response_type == rokibo_trackball_Response_info_tag &&
+           !resp->response_type.info.unsaved;
+}
+
+static bool apply_fails(rokibo_trackball_ApplyRequest values, rokibo_trackball_ErrorCode code) {
+    Response resp;
+    return apply(values, &resp) &&
+           resp.which_response_type == rokibo_trackball_Response_error_tag &&
+           resp.response_type.error.code == code;
+}
+
+static rokibo_trackball_Info get_info(void) {
+    const Request req = {.which_request_type = rokibo_trackball_Request_get_info_tag};
+    Response resp;
+    return call(&req, &resp) ? resp.response_type.info
+                             : (rokibo_trackball_Info)rokibo_trackball_Info_init_zero;
+}
+
+static bool holds(uint32_t layers, uint32_t scroll_n, uint32_t scroll_d, uint32_t pointer_n,
+                  uint32_t pointer_d) {
+    const rokibo_trackball_Info info = get_info();
+    const rokibo_trackball_Config *config = &info.config;
+    return config->scroll_layers == layers && config->scroll_scale.numerator == scroll_n &&
+           config->scroll_scale.denominator == scroll_d &&
+           config->pointer_scale.numerator == pointer_n &&
+           config->pointer_scale.denominator == pointer_d;
+}
+
+/* Whether the stored records, and not just RAM, give these values. */
+static bool stores(uint32_t layers, uint32_t scroll_n, uint32_t scroll_d, uint32_t pointer_n,
+                   uint32_t pointer_d) {
+    return settings_load_subtree(NULL) == 0 && zmk_trackball_scroll_settings_discard(scroll) == 0 &&
+           zmk_trackball_scroll_settings_discard(pointer) == 0 &&
+           holds(layers, scroll_n, scroll_d, pointer_n, pointer_d);
+}
+
+static bool custom_setting_unsaved(const char *key) {
+    return zmk_custom_setting_has_unsaved_value(zmk_custom_setting_find("cormoran_rip", key));
+}
+
+#define LAYERS(mask) .has_scroll_layers = true, .scroll_layers = (mask)
+#define SCROLL(n, d) .has_scroll_scale = true, .scroll_scale = {(n), (d)}
+#define POINTER(n, d) .has_pointer_scale = true, .pointer_scale = {(n), (d)}
+#define APPLY(...) ((rokibo_trackball_ApplyRequest){__VA_ARGS__})
+
+static void run_apply(void) {
+    Response resp;
+    const rokibo_trackball_Info *info = &resp.response_type.info;
+
+    zmk_trackball_scroll_settings_discard(scroll);
+    zmk_trackball_scroll_settings_discard(pointer);
+
+    EXPECT(apply_ok(APPLY(LAYERS(2), SCROLL(4, 2), POINTER(150, 100)), &resp) &&
+               info->api_version == 1 && info->config.pointer_scale.numerator == 3 &&
+               info->config.pointer_scale.denominator == 2 && stores(2, 2, 1, 3, 2),
+           "apply reduces the ratios and stores every value");
+    const uint32_t revision = get_info().revision;
+
+    int writes = fake_settings_write_count();
+    EXPECT(apply_ok(APPLY(SCROLL(5, 1), POINTER(3, 2)), &resp) && info->revision != revision &&
+               fake_settings_write_count() == writes + 1,
+           "apply writes only the changed record");
+    EXPECT(apply_ok(APPLY(SCROLL(5, 1)), &resp) && stores(2, 5, 1, 3, 2),
+           "apply keeps the values it was not given");
+    EXPECT(apply_ok(APPLY(LAYERS(0)), &resp) && stores(0, 5, 1, 3, 2),
+           "apply can turn scrolling off");
+    EXPECT(apply_ok(APPLY(LAYERS(2), SCROLL(2, 1)), &resp) && info->revision == revision,
+           "the revision depends only on the values");
+
+    writes = fake_settings_write_count();
+    EXPECT(apply_ok(APPLY(LAYERS(2), SCROLL(2, 1), POINTER(3, 2)), &resp) &&
+               apply_ok(APPLY(), &resp) && fake_settings_write_count() == writes,
+           "apply does not write unchanged values");
+
+    const rokibo_trackball_ErrorCode invalid =
+        rokibo_trackball_ErrorCode_ERROR_CODE_INVALID_ARGUMENT;
+    EXPECT(apply_fails(APPLY(LAYERS(BIT(5)), SCROLL(7, 1)), invalid) &&
+               apply_fails(APPLY(LAYERS(1), POINTER(0, 1)), invalid) &&
+               apply_fails(APPLY(LAYERS(1), POINTER(1, 0)), invalid) &&
+               apply_fails(APPLY(LAYERS(1), SCROLL(65536, 1)), invalid) &&
+               apply_fails(APPLY(LAYERS(1), SCROLL(1, 10001)), invalid) && holds(2, 2, 1, 3, 2) &&
+               fake_settings_write_count() == writes,
+           "one invalid value rejects the whole request");
+    EXPECT(apply_ok(APPLY(SCROLL(65535, 1), POINTER(1, 10000)), &resp) &&
+               apply_ok(APPLY(SCROLL(2, 1), POINTER(3, 2)), &resp),
+           "apply accepts the largest and smallest ratios");
+
+    EXPECT(apply_fails(
+               APPLY(LAYERS(1), .has_expected_revision = true, .expected_revision = revision + 1),
+               rokibo_trackball_ErrorCode_ERROR_CODE_CONFLICT) &&
+               holds(2, 2, 1, 3, 2),
+           "apply rejects an outdated revision");
+    EXPECT(apply_ok(APPLY(LAYERS(1), .has_expected_revision = true, .expected_revision = revision),
+                    &resp) &&
+               apply_ok(APPLY(LAYERS(2)), &resp),
+           "apply accepts the current revision");
+
+    zmk_input_processor_runtime_set_scaling(pointer, 9, 1,
+                                            ZMK_INPUT_PROCESSOR_RUNTIME_WRITE_MODE_MEMORY);
+    EXPECT(
+        get_info().unsaved &&
+            apply_fails(APPLY(LAYERS(1)), rokibo_trackball_ErrorCode_ERROR_CODE_UNSAVED_CHANGES) &&
+            holds(2, 2, 1, 9, 1),
+        "apply leaves changes staged by another request alone");
+    const Request discard = {.which_request_type = rokibo_trackball_Request_discard_tag};
+    EXPECT(call(&discard, &resp) && !info->unsaved && holds(2, 2, 1, 3, 2),
+           "discard covers the pointer scale");
+
+    zmk_input_processor_runtime_set_scaling(pointer, 9, 1,
+                                            ZMK_INPUT_PROCESSOR_RUNTIME_WRITE_MODE_PERSIST);
+    EXPECT(apply_ok(APPLY(LAYERS(1)), &resp) && stores(1, 2, 1, 9, 1),
+           "apply finishes a scheduled save first");
+
+    const rokibo_trackball_ErrorCode storage = rokibo_trackball_ErrorCode_ERROR_CODE_STORAGE_FAILED;
+    zmk_input_processor_runtime_set_scaling(pointer, 8, 1,
+                                            ZMK_INPUT_PROCESSOR_RUNTIME_WRITE_MODE_PERSIST);
+    fake_settings_fail_writes(0, 1);
+    EXPECT(apply_fails(APPLY(LAYERS(2)), storage) && get_info().unsaved && holds(1, 2, 1, 8, 1) &&
+               call(&discard, &resp) && holds(1, 2, 1, 9, 1),
+           "apply stops if the scheduled save fails");
+
+    const uint32_t before = get_info().revision;
+    zmk_input_processor_runtime_set_scaling(scroll, 20, 1,
+                                            ZMK_INPUT_PROCESSOR_RUNTIME_WRITE_MODE_TEMPORARY);
+    EXPECT(!get_info().unsaved && get_info().revision == before && holds(1, 2, 1, 9, 1) &&
+               apply_ok(APPLY(LAYERS(2)), &resp) && stores(2, 2, 1, 9, 1),
+           "a temporary scale is neither reported nor stored");
+
+    fake_settings_fail_writes(0, 1);
+    EXPECT(apply_fails(APPLY(LAYERS(1), SCROLL(7, 1), POINTER(7, 1)), storage) &&
+               !get_info().unsaved && !custom_setting_unsaved("scroll") && holds(2, 2, 1, 9, 1) &&
+               stores(2, 2, 1, 9, 1),
+           "a failed write restores the old values");
+    fake_settings_fail_writes(1, 1);
+    EXPECT(apply_fails(APPLY(LAYERS(1), SCROLL(7, 1), POINTER(7, 1)), storage) &&
+               !get_info().unsaved && holds(2, 2, 1, 9, 1) && stores(2, 2, 1, 9, 1),
+           "a failed second write also restores the first record");
+    fake_settings_fail_writes(1, 2);
+    EXPECT(apply_fails(APPLY(LAYERS(1), SCROLL(7, 1), POINTER(7, 1)),
+                       rokibo_trackball_ErrorCode_ERROR_CODE_STATE_UNKNOWN) &&
+               holds(1, 7, 1, 9, 1) && stores(1, 7, 1, 9, 1),
+           "apply reports when it cannot restore the first record");
+
+    zmk_trackball_scroll_layers_set(scroll, 2);
+    fake_settings_fail_writes(0, 1);
+    const Request save = {.which_request_type = rokibo_trackball_Request_save_tag};
+    EXPECT(call(&save, &resp) && resp.which_response_type == rokibo_trackball_Response_error_tag &&
+               resp.response_type.error.code == storage && get_info().unsaved &&
+               holds(2, 7, 1, 9, 1) && call(&discard, &resp) && holds(1, 7, 1, 9, 1),
+           "changes can be discarded after a failed save");
+}
+
 static int on_initialized(const zmk_event_t *event) {
+    static bool done;
+    if (done) {
+        return ZMK_EV_EVENT_BUBBLE;
+    }
+    done = true;
+    EXPECT(fake_settings_init() == 0, "the test storage is ready");
+    EXPECT(get_info().api_version == 1 &&
+               apply_fails(APPLY(LAYERS(1)), rokibo_trackball_ErrorCode_ERROR_CODE_LOCKED) &&
+               holds(2, 1, 1, 1, 1),
+           "a locked keyboard can be read but not changed");
+    zmk_studio_core_unlock();
     run();
+    run_apply();
     return ZMK_EV_EVENT_BUBBLE;
 }
 
