@@ -935,6 +935,62 @@ static int test_write_modes_and_save_discard(void) {
     return 0;
 }
 
+/* Scaling must neither wrap nor flip the direction of large products. */
+static int test_scaling_large_values(void) {
+    static const struct {
+        uint32_t multiplier;
+        uint32_t divisor;
+        int16_t input;
+        int16_t remainder;
+        int16_t expected;
+        int16_t expected_remainder;
+    } cases[] = {
+        {151, 100, 300, 0, 453, 0},
+        {151, 100, -300, 0, -453, 0},
+        /* The fraction still carries over when the product exceeds 16 bits. */
+        {151, 100, 301, 51, 455, 2},
+        {151, 100, -301, -51, -455, -2},
+        /* Either part of the ratio may exceed 16 bits. */
+        {50000, 40000, 4, 0, 5, 0},
+        {1, 40000, 1, 0, 0, 1},
+        /* Results outside the report range saturate. */
+        {65535, 100, 100, 0, INT16_MAX, 0},
+        {65535, 100, -100, 0, -INT16_MAX, 0},
+        {UINT32_MAX, 1, INT16_MAX, 0, INT16_MAX, 0},
+        {UINT32_MAX, 1, INT16_MIN, 0, -INT16_MAX, 0},
+        /* Small products are unchanged. */
+        {3, 2, 5, 0, 7, 1},
+        {3, 2, -5, 0, -7, -1},
+    };
+    const struct device *dev = DEVICE_DT_GET(DT_NODELABEL(runtime_input_processor));
+
+    int ret = zmk_input_processor_runtime_set_inertia_enabled(
+        dev, false, ZMK_INPUT_PROCESSOR_RUNTIME_WRITE_MODE_TEMPORARY);
+    for (size_t i = 0; ret == 0 && i < ARRAY_SIZE(cases); i++) {
+        int16_t remainder = cases[i].remainder;
+        int32_t output;
+        ret = zmk_input_processor_runtime_set_scaling(
+            dev, cases[i].multiplier, cases[i].divisor,
+            ZMK_INPUT_PROCESSOR_RUNTIME_WRITE_MODE_TEMPORARY);
+        if (ret < 0) {
+            break;
+        }
+        ret = process_test_relative_x_with_remainder(dev, cases[i].input, &remainder, &output);
+        if (ret == 0 && (output != cases[i].expected || remainder != cases[i].expected_remainder)) {
+            LOG_ERR("Scaling %d by %u/%u gave %d remainder %d, expected %d remainder %d",
+                    cases[i].input, cases[i].multiplier, cases[i].divisor, output, remainder,
+                    cases[i].expected, cases[i].expected_remainder);
+            ret = -EINVAL;
+        }
+    }
+
+    zmk_input_processor_runtime_restore_persistent(dev);
+    if (ret == 0) {
+        LOG_INF("PASS: rip_scaling_large_values");
+    }
+    return ret;
+}
+
 static int rip_settings_test_init(void) {
     int ret = test_settings_backend_init();
     if (ret < 0) {
@@ -950,6 +1006,11 @@ static int rip_settings_test_init(void) {
     ret = test_inertia();
     if (ret < 0) {
         LOG_ERR("FAIL: rip_inertia_decay_reverse_scroll ret=%d", ret);
+    }
+
+    ret = test_scaling_large_values();
+    if (ret < 0) {
+        LOG_ERR("FAIL: rip_scaling_large_values ret=%d", ret);
     }
 
     ret = test_write_modes_and_save_discard();
